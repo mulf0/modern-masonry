@@ -9,7 +9,9 @@ import {
   useState,
 } from "react";
 
-type BreakpointCols = number | { default: number; [breakpoint: number]: number };
+type BreakpointCols =
+  | number
+  | { default: number; [breakpoint: number]: number };
 
 interface MasonryProps {
   breakpointCols?: BreakpointCols;
@@ -33,7 +35,11 @@ function getColumnCountFromWidth(
 
   for (const breakpoint in breakpointCols) {
     const optBreakpoint = parseInt(breakpoint, 10);
-    if (optBreakpoint > 0 && width <= optBreakpoint && optBreakpoint < matchedBreakpoint) {
+    if (
+      optBreakpoint > 0 &&
+      width <= optBreakpoint &&
+      optBreakpoint < matchedBreakpoint
+    ) {
       matchedBreakpoint = optBreakpoint;
       columns = breakpointCols[optBreakpoint] ?? DEFAULT_COLUMNS;
     }
@@ -49,11 +55,18 @@ function getItemKey(item: ReactNode, index: number): string {
   return `__idx_${index}`;
 }
 
-export function Masonry({ breakpointCols, className, columnClassName, children }: MasonryProps) {
+export function Masonry({
+  breakpointCols,
+  className,
+  columnClassName,
+  children,
+}: MasonryProps) {
   const id = useId();
   const measureRef = useRef<HTMLDivElement>(null);
   const itemHeights = useRef<Map<string, number>>(new Map());
-  const [assignments, setAssignments] = useState<Map<string, number>>(new Map());
+  const [assignments, setAssignments] = useState<Map<string, number>>(
+    new Map(),
+  );
   const [columnCount, setColumnCount] = useState(() =>
     getColumnCountFromWidth(
       typeof window !== "undefined" ? window.innerWidth : 1024,
@@ -67,13 +80,16 @@ export function Masonry({ breakpointCols, className, columnClassName, children }
     const handleResize = () => {
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
-        const newCount = getColumnCountFromWidth(window.innerWidth, breakpointCols);
+        const newCount = getColumnCountFromWidth(
+          window.innerWidth,
+          breakpointCols,
+        );
         if (newCount !== columnCount) {
           setAssignments(new Map());
           itemHeights.current.clear();
           setColumnCount(newCount);
         }
-      }, 150);
+      }, 50);
     };
 
     window.addEventListener("resize", handleResize);
@@ -133,7 +149,11 @@ export function Masonry({ breakpointCols, className, columnClassName, children }
       for (let j = 1; j < columnCount; j++) {
         const currentHeight = columnHeights[j];
         const shortestHeight = columnHeights[shortestCol];
-        if (currentHeight !== undefined && shortestHeight !== undefined && currentHeight < shortestHeight) {
+        if (
+          currentHeight !== undefined &&
+          shortestHeight !== undefined &&
+          currentHeight < shortestHeight
+        ) {
           shortestCol = j;
         }
       }
@@ -160,7 +180,14 @@ export function Masonry({ breakpointCols, className, columnClassName, children }
     }
   }
 
-  const columnKeys = [`${id}-a`, `${id}-b`, `${id}-c`, `${id}-d`, `${id}-e`, `${id}-f`];
+  const columnKeys = [
+    `${id}-a`,
+    `${id}-b`,
+    `${id}-c`,
+    `${id}-d`,
+    `${id}-e`,
+    `${id}-f`,
+  ];
 
   return (
     <>
@@ -185,7 +212,11 @@ export function Masonry({ breakpointCols, className, columnClassName, children }
       )}
       <div className={className}>
         {columns.map((colItems, colIndex) => (
-          <div key={columnKeys[colIndex]} className={columnClassName} style={{ flex: "1 1 0%" }}>
+          <div
+            key={columnKeys[colIndex]}
+            className={columnClassName}
+            style={{ flex: "1 1 0%" }}
+          >
             {colItems}
           </div>
         ))}
