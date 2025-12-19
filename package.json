@@ -1,6 +1,6 @@
 {
   "name": "modern-masonry",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A modern React masonry layout component with responsive breakpoints",
   "type": "module",
   "main": "dist/main.cjs",
@@ -35,5 +35,13 @@
     "grid",
     "responsive"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mulfdev/modern-masonry.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mulfdev/modern-masonry/issues"
+  },
+  "homepage": "https://github.com/mulfdev/modern-masonry#readme"
 }

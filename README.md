@@ -1,5 +1,7 @@
 # modern-masonry
 
+[![npm](https://img.shields.io/npm/v/modern-masonry)](https://www.npmjs.com/package/modern-masonry)
+
 A React masonry layout component.
 
 ## Install
