@@ -2,9 +2,11 @@ import {
   type ReactNode,
   Children,
   isValidElement,
+  memo,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -26,22 +28,22 @@ function getColumnCountFromWidth(
   width: number,
   breakpointCols: BreakpointCols | undefined,
 ): number {
-  if (typeof breakpointCols !== "object") {
+  if (breakpointCols == null || typeof breakpointCols === "number") {
     return parseInt(String(breakpointCols), 10) || DEFAULT_COLUMNS;
   }
 
-  let matchedBreakpoint = Infinity;
-  let columns = breakpointCols.default || DEFAULT_COLUMNS;
+  const columns = breakpointCols.default || DEFAULT_COLUMNS;
 
-  for (const breakpoint in breakpointCols) {
-    const optBreakpoint = parseInt(breakpoint, 10);
-    if (
-      optBreakpoint > 0 &&
-      width <= optBreakpoint &&
-      optBreakpoint < matchedBreakpoint
-    ) {
-      matchedBreakpoint = optBreakpoint;
-      columns = breakpointCols[optBreakpoint] ?? DEFAULT_COLUMNS;
+  const sortedBreakpoints = Object.entries(breakpointCols)
+    .filter(([k]) => k !== "default")
+    .map(
+      ([k, v]) => [parseInt(k, 10), v] as const,
+    )
+    .sort(([a], [b]) => a - b);
+
+  for (const [breakpoint, colCount] of sortedBreakpoints) {
+    if (width <= breakpoint) {
+      return Math.max(1, colCount);
     }
   }
 
@@ -55,6 +57,26 @@ function getItemKey(item: ReactNode, index: number): string {
   return `__idx_${index}`;
 }
 
+const MasonryItem = memo(function MasonryItem({
+  children,
+  "data-key": dataKey,
+}: {
+  children: ReactNode;
+  "data-key"?: string;
+}) {
+  return (
+    <div
+      data-key={dataKey}
+      style={{
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 500px",
+      }}
+    >
+      {children}
+    </div>
+  );
+});
+
 export function Masonry({
   breakpointCols,
   className,
@@ -63,6 +85,7 @@ export function Masonry({
 }: MasonryProps) {
   const id = useId();
   const measureRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const itemHeights = useRef<Map<string, number>>(new Map());
   const [assignments, setAssignments] = useState<Map<string, number>>(
     new Map(),
@@ -73,6 +96,7 @@ export function Masonry({
       breakpointCols,
     ),
   );
+  const [measurementVersion, setMeasurementVersion] = useState(0);
 
   useEffect(() => {
     let timeoutId: ReturnType<typeof setTimeout>;
@@ -86,7 +110,6 @@ export function Masonry({
         );
         if (newCount !== columnCount) {
           setAssignments(new Map());
-          itemHeights.current.clear();
           setColumnCount(newCount);
         }
       }, 50);
@@ -99,19 +122,70 @@ export function Masonry({
     };
   }, [breakpointCols, columnCount]);
 
-  const items = Children.toArray(children);
-  const itemKeys = items.map((item, i) => getItemKey(item, i));
-
-  const unmeasuredItems: { key: string; item: ReactNode }[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const key = itemKeys[i]!;
-    const item = items[i];
-    if (!itemHeights.current.has(key)) {
-      unmeasuredItems.push({ key, item });
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) {
+      return;
     }
-  }
+
+    let debounceTimeout: ReturnType<typeof setTimeout>;
+
+    const observer = new ResizeObserver(() => {
+      clearTimeout(debounceTimeout);
+      debounceTimeout = setTimeout(() => {
+        const changedKeys: string[] = [];
+        const items = Array.from(
+          container.querySelectorAll<HTMLElement>("[data-key]"),
+        );
+        for (const el of items) {
+          const key = el.dataset.key;
+          if (!key) {
+            continue;
+          }
+          const newHeight = el.offsetHeight;
+          const oldHeight = itemHeights.current.get(key);
+          if (oldHeight !== newHeight) {
+            itemHeights.current.delete(key);
+            changedKeys.push(key);
+          }
+        }
+        if (changedKeys.length > 0) {
+          setAssignments((prev) => {
+            const next = new Map(prev);
+            for (const key of changedKeys) {
+              next.delete(key);
+            }
+            return next;
+          });
+          setMeasurementVersion((v) => v + 1);
+        }
+      }, 100);
+    });
+
+    observer.observe(container);
+
+    return () => {
+      observer.disconnect();
+      clearTimeout(debounceTimeout);
+    };
+  }, []);
+
+  const items = Children.toArray(children);
+  const itemKeys = useMemo(
+    () => items.map((item, i) => getItemKey(item, i)),
+    [items],
+  );
 
   useLayoutEffect(() => {
+    const unmeasuredItems: { key: string; item: ReactNode }[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const key = itemKeys[i]!;
+      const item = items[i];
+      if (!itemHeights.current.has(key)) {
+        unmeasuredItems.push({ key, item });
+      }
+    }
+
     if (!measureRef.current || unmeasuredItems.length === 0) {
       return;
     }
@@ -125,48 +199,51 @@ export function Masonry({
       }
     }
 
-    const unassignedKeys = itemKeys.filter((key) => !assignments.has(key));
-    if (unassignedKeys.length === 0) {
-      return;
-    }
-
-    const columnHeights: number[] = Array(columnCount).fill(0);
-
-    for (const key of itemKeys) {
-      const col = assignments.get(key);
-      if (col !== undefined && columnHeights[col] !== undefined) {
-        const height = itemHeights.current.get(key) ?? 0;
-        columnHeights[col] += height + 16;
+    setAssignments((prev) => {
+      const unassignedKeys = itemKeys.filter((key) => !prev.has(key));
+      if (unassignedKeys.length === 0) {
+        return prev;
       }
-    }
 
-    const newAssignments = new Map(assignments);
+      const columnHeights: number[] = Array(columnCount).fill(0);
 
-    for (const key of unassignedKeys) {
-      const height = itemHeights.current.get(key) ?? 180;
-
-      let shortestCol = 0;
-      for (let j = 1; j < columnCount; j++) {
-        const currentHeight = columnHeights[j];
-        const shortestHeight = columnHeights[shortestCol];
-        if (
-          currentHeight !== undefined &&
-          shortestHeight !== undefined &&
-          currentHeight < shortestHeight
-        ) {
-          shortestCol = j;
+      for (const key of itemKeys) {
+        const col = prev.get(key);
+        if (col !== undefined && columnHeights[col] !== undefined) {
+          const height = itemHeights.current.get(key) ?? 0;
+          columnHeights[col] += height + 16;
         }
       }
 
-      newAssignments.set(key, shortestCol);
-      const currentShortestHeight = columnHeights[shortestCol];
-      if (currentShortestHeight !== undefined) {
-        columnHeights[shortestCol] = currentShortestHeight + height + 16;
-      }
-    }
+      const next = new Map(prev);
 
-    setAssignments(newAssignments);
-  }, [itemKeys, columnCount, assignments]);
+      for (const key of unassignedKeys) {
+        const height = itemHeights.current.get(key) ?? 180;
+
+        let shortestCol = 0;
+        for (let j = 1; j < columnCount; j++) {
+          const currentHeight = columnHeights[j];
+          const shortestHeight = columnHeights[shortestCol];
+          if (
+            currentHeight !== undefined &&
+            shortestHeight !== undefined &&
+            currentHeight < shortestHeight
+          ) {
+            shortestCol = j;
+          }
+        }
+
+        next.set(key, shortestCol);
+        const currentShortestHeight = columnHeights[shortestCol];
+        if (currentShortestHeight !== undefined) {
+          columnHeights[shortestCol] =
+            currentShortestHeight + height + 16;
+        }
+      }
+
+      return next;
+    });
+  }, [itemKeys, columnCount, measurementVersion]);
 
   const allAssigned = itemKeys.every((key) => assignments.has(key));
 
@@ -176,22 +253,17 @@ export function Masonry({
     for (let i = 0; i < items.length; i++) {
       const key = itemKeys[i]!;
       const col = assignments.get(key) ?? 0;
-      columns[col]?.push(<div key={key}>{items[i]}</div>);
+      columns[col]?.push(
+        <MasonryItem key={key} data-key={key}>
+          {items[i]}
+        </MasonryItem>,
+      );
     }
   }
 
-  const columnKeys = [
-    `${id}-a`,
-    `${id}-b`,
-    `${id}-c`,
-    `${id}-d`,
-    `${id}-e`,
-    `${id}-f`,
-  ];
-
   return (
     <>
-      {unmeasuredItems.length > 0 && (
+      {!allAssigned && items.length > 0 && (
         <div
           ref={measureRef}
           style={{
@@ -203,17 +275,17 @@ export function Masonry({
           }}
           className={columnClassName}
         >
-          {unmeasuredItems.map(({ key, item }) => (
-            <div key={key} data-key={key}>
+          {items.map((item, i) => (
+            <div key={itemKeys[i]!} data-key={itemKeys[i]!}>
               {item}
             </div>
           ))}
         </div>
       )}
-      <div className={className}>
+      <div ref={containerRef} className={className}>
         {columns.map((colItems, colIndex) => (
           <div
-            key={columnKeys[colIndex]}
+            key={`${id}-col-${colIndex}`}
             className={columnClassName}
             style={{ flex: "1 1 0%" }}
           >
